@@ -23,7 +23,7 @@ class SigLipTokenizer:
         )
         img.lazy_init(jax.numpy.ones((1, 224, 224, 3)), train=False, rngs=rngs)
 
-        OPENPI_DATA_HOME = os.getenv("OPENPI_DATA_HOME", "~/.cache/openpi")
+        OPENPI_DATA_HOME = os.path.expanduser(os.getenv("OPENPI_DATA_HOME", "~/.cache/openpi"))
 
         with open(os.path.join(OPENPI_DATA_HOME, "pi05_vision_encoder", "siglip_params.pkl"), "rb") as f:
             siglip_params = pickle.load(f)
