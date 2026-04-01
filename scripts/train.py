@@ -82,7 +82,7 @@ def init_wandb(
             name=config.exp_name,
             config=dataclasses.asdict(config),
             project=config.project_name,
-            entity="daiyp_umich",
+            entity="rafaymhddn-unibonn",
         )
         (ckpt_dir / "wandb_id.txt").write_text(wandb.run.id)
 
@@ -313,6 +313,39 @@ def get_stats(stats_dict) -> dict[str, at.Array]:
     return stats
 
 
+def log_batch_images(batch, step: int, num_samples: int = 4):
+    """Log camera views from multiple batch samples to W&B."""
+    images_dict = batch[0].images
+    cam_names = list(images_dict.keys())
+    n_samples = min(num_samples, len(next(iter(images_dict.values()))))
+
+    # Log each sample as a separate W&B Image (all cameras concatenated horizontally)
+    sample_images = []
+    for i in range(n_samples):
+        row = np.concatenate([np.array(images_dict[cam][i]) for cam in cam_names], axis=1)
+        cam_str = ", ".join(cam_names)
+        caption = f"sample_{i} | cams: {cam_str}"
+        sample_images.append(wandb.Image(row, caption=caption))
+
+    wandb.log({"data/camera_views": sample_images}, step=step)
+
+
+def log_memory_stats(stats_dict, step: int):
+    """Log recurrent memory statistics to W&B."""
+    stat_keys = [k for k in stats_dict.keys() if k != "mask"]
+
+    # Mean across history steps
+    mean_log = {f"memory/{k}_mean": float(stats_dict[k].mean()) for k in stat_keys}
+    wandb.log(mean_log, step=step)
+
+    # Per-history-position as a W&B table (logged periodically, not every step)
+    columns = ["history_pos"] + stat_keys
+    rows = [[t] + [float(stats_dict[k][t]) for k in stat_keys]
+            for t in range(len(stats_dict[stat_keys[0]]))]
+    table = wandb.Table(columns=columns, data=rows)
+    wandb.log({"memory/stats_per_position": table}, step=step)
+
+
 def main(config: _config.TrainConfig, tentative_run: bool = False):
     init_logging()
     logging.info(f"Running on: {platform.node()}")
@@ -354,6 +387,9 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
         else:
             raise ValueError(f"Unsupported streaming_obs_horizon: {history_config.streaming_obs_horizon}")
 
+    # Build LR schedule for logging
+    lr_schedule_fn = config.lr_schedule.create()
+
     data_config = config.data.create(config.assets_dirs, config.model)
     logging.info(f"data_config: {data_config}")
 
@@ -374,16 +410,8 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
         f"Initialized data loader:\n{training_utils.array_tree_to_info(batch)}"
     )
 
-    # Log images from first batch to sanity check.
-    images_to_log = [
-        wandb.Image(
-            np.concatenate(
-                [np.array(img[i]) for img in batch[0].images.values()], axis=1
-            )
-        )
-        for i in range(min(1, len(next(iter(batch[0].images.values())))))
-    ]
-    wandb.log({"camera_views": images_to_log}, step=0)
+    # Log 4 samples showing all camera views at step 0
+    log_batch_images(batch, step=0, num_samples=4)
 
     train_state, train_state_sharding = init_train_state(
         config, init_rng, mesh, resume=resuming
@@ -416,29 +444,66 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
     )
 
     infos = []
+    log_interval_start = time.time()
     for step in pbar:
         with sharding.set_mesh(mesh):
             train_state, info, stats = ptrain_step(train_rng, train_state, batch)
         infos.append(info)
+
         if step % config.log_interval == 0:
+            elapsed = time.time() - log_interval_start
+            steps_per_sec = config.log_interval / max(elapsed, 1e-6)
+            log_interval_start = time.time()
+
             stacked_infos = common_utils.stack_forest(infos)
             reduced_info = jax.device_get(jax.tree.map(jnp.mean, stacked_infos))
 
-            if (
-                config.model.use_history and history_config.representation_type == "recurrent"
-                and history_config.recurrent_memory.output_stats
-            ):
-                stats = jax.device_get(stats)
-                if stats:
-                    stats_dict = get_stats(stats)
-                    pbar.write(f"Recurrent Memory Stats: {stats_dict}")
+            # Structured W&B log with grouped sections
+            wandb_log = {
+                "train/loss": reduced_info["loss"],
+                "train/grad_norm": reduced_info["grad_norm"],
+                "train/steps_per_sec": steps_per_sec,
+                "train/lr": float(lr_schedule_fn(step)),
+                "model/param_norm": reduced_info["param_norm"],
+                "model/llm_grad_norm": reduced_info["llm_grad_norm"],
+            }
+            if "mem_enc_norm" in reduced_info:
+                wandb_log["memory/mem_enc_norm"] = reduced_info["mem_enc_norm"]
 
-            info_str = ", ".join(f"{k}={v:.4f}" for k, v in reduced_info.items())
-            pbar.write(f"Step {step}: {info_str}")
-            wandb.log(reduced_info, step=step)
+            # Recurrent memory stats
+            has_memory_stats = (
+                config.model.use_history
+                and history_config is not None
+                and history_config.representation_type == "recurrent"
+                and history_config.recurrent_memory.output_stats
+            )
+            if has_memory_stats and stats:
+                stats_cpu = jax.device_get(stats)
+                if stats_cpu:
+                    stats_dict = get_stats(stats_cpu)
+                    stat_keys = [k for k in stats_dict.keys() if k != "mask"]
+                    mean_str = ", ".join(f"{k}={stats_dict[k].mean():.4f}" for k in stat_keys)
+                    logging.info(f"  Memory stats @step {step}: {mean_str}")
+                    for k in stat_keys:
+                        wandb_log[f"memory/{k}_mean"] = float(stats_dict[k].mean())
+                    # Log per-history-position table every save_interval
+                    if step % config.save_interval == 0:
+                        columns = ["history_pos"] + stat_keys
+                        rows = [[t] + [float(stats_dict[k][t]) for k in stat_keys]
+                                for t in range(len(stats_dict[stat_keys[0]]))]
+                        wandb_log["memory/stats_per_position"] = wandb.Table(columns=columns, data=rows)
+
+            wandb.log(wandb_log, step=step)
             infos = []
 
+            info_str = ", ".join(f"{k}={v:.4f}" for k, v in reduced_info.items())
+            logging.info(f"Step {step}: {info_str} | {steps_per_sec:.2f} steps/s | lr={float(lr_schedule_fn(step)):.2e}")
+
         batch = next(data_iter)
+
+        # Log fresh camera samples periodically
+        if step > 0 and step % config.save_interval == 0:
+            log_batch_images(batch, step=step, num_samples=4)
 
         if tentative_run and step > tentative_run_step:
             print("\n\n\n==========Tentative run completed==========\n\n\n")
