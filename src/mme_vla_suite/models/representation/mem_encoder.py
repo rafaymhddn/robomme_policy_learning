@@ -16,7 +16,7 @@ class FeatureEncoder(nnx.Module):
         state_input_dim,
         state_output_dim,
         output_dim_for_percep=None,
-        ouput_dim_for_recur=None,
+        output_dim_for_recur=None,
         use_pos_emb=True,
         use_state_emb=False,
     ):
@@ -52,10 +52,10 @@ class FeatureEncoder(nnx.Module):
             )
         else:
             self.encoder_static = None
-        if ouput_dim_for_recur is not None:
+        if output_dim_for_recur is not None:
             self.encoder_recur = nnx.Linear(
                 input_dim,
-                ouput_dim_for_recur,
+                output_dim_for_recur,
                 rngs=rngs,
                 dtype=dtype,
                 kernel_init=kernel_init,

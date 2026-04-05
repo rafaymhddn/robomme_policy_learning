@@ -98,8 +98,8 @@ class HistAugObservation(_Observation):
         recur_mask: at.Bool[ArrayT, "*b t"] | None = None,
         recur_pos_emb: at.Float[ArrayT, "*b t v p d2"] | None = None,
         recur_state_emb: at.Float[ArrayT, "*b t d3"] | None = None,
-        symbolic_tokenized_prompt: at.Int[ArrayT, "*b l d5"] | None = None,
-        symbolic_tokenized_prompt_mask: at.Bool[ArrayT, "*b l d6"] | None = None,
+        symbolic_tokenized_prompt: at.Int[ArrayT, "*b l"] | None = None,
+        symbolic_tokenized_prompt_mask: at.Bool[ArrayT, "*b l"] | None = None,
     ) -> "HistAugObservation":
         return HistAugObservation(
             images=base_obs.images,

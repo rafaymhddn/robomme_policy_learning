@@ -34,7 +34,7 @@ class RecurrentMemory(nnx.Module):
             state_input_dim=self.cfg.memory_feature.state.input_dim,
             pos_output_dim=self.cfg.memory_feature.pos.hidden_dim,
             state_output_dim=self.cfg.memory_feature.state.hidden_dim,
-            ouput_dim_for_recur=self.hidden_dim,
+            output_dim_for_recur=self.hidden_dim,
             output_dim_for_percep=None,
             use_pos_emb=self.cfg.use_pos_emb,
             use_state_emb=self.cfg.use_state_emb,
