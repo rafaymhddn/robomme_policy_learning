@@ -48,6 +48,8 @@ class Args:
     only_tasks: str = "" # tasks split by comma
     exclude_tasks: str = "" # tasks split by comma
 
+    num_episodes: int = 50
+
     # VLM subgoal predictor
     use_oracle: bool = False
     use_qwenvl: bool = False
@@ -296,7 +298,7 @@ def evaluate(args: Args):
     if args.exclude_tasks:
         task_names = [task_name for task_name in task_names if task_name not in args.exclude_tasks.split(",")]
         for task in args.exclude_tasks.split(","):
-            log_dict[task] = {str(i): False for i in range(50)}
+            log_dict[task] = {str(i): False for i in range(args.num_episodes)}
 
     subgoal_predictor = build_subgoal_predictor(args, save_dir)
     evaluator = EpisodeEvaluator(args, save_dir)
@@ -307,7 +309,7 @@ def evaluate(args: Args):
                 log_dict[task_name] = {}
 
             env_runner = EnvRunner(task_name, video_save_dir, max_steps=args.max_steps)
-            num_episodes = env_runner.num_episodes
+            num_episodes = min(env_runner.num_episodes, args.num_episodes)
 
             success_flag = "unknown"
 

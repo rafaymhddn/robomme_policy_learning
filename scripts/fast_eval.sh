@@ -1,16 +1,18 @@
 #!/bin/bash
-# Fast eval on 3 representative tasks (Blackwell/willow)
-# Usage: ./fast_eval.sh <variant> [ckpt_step] [port]
+# Fast eval on 4 representative tasks (Blackwell/willow)
+# Usage: ./fast_eval.sh <variant> [ckpt_step] [port] [num_episodes]
 #
 # Example:
 #   ./fast_eval.sh recurrent-rmt-context 2000
-#   ./fast_eval.sh recurrent-ttt-modul 500 8012
+#   ./fast_eval.sh recurrent-ttt-modul 500 8012 10
+#   ./fast_eval.sh perceptual-framesamp-modul 79999 8011 10
 
 set -eo pipefail
 
-VARIANT=${1:?Usage: $0 <variant> [ckpt_step] [port]}
+VARIANT=${1:?Usage: $0 <variant> [ckpt_step] [port] [num_episodes]}
 CKPT_STEP=${2:-2000}
 PORT=${3:-8011}
+NUM_EPISODES=${4:-10}
 
 # Use fast-trained checkpoint or pre-trained
 CKPT_DIR="runs/ckpts/mme_vla_suite/fast-${VARIANT}/${CKPT_STEP}"
@@ -31,11 +33,11 @@ source /root/.env
 export OPENPI_DATA_HOME=/app
 export PYTHONPATH=/app/src
 
-TASKS="MoveCube,BinFill,PickXtimes"
+TASKS="BinFill,ButtonUnmask,PickHighlight,MoveCube"
 LOGDIR=logs
 mkdir -p $LOGDIR
 
-echo "=== Fast Eval: $VARIANT (ckpt $CKPT_STEP, port $PORT) ==="
+echo "=== Fast Eval: $VARIANT (ckpt $CKPT_STEP, port $PORT, episodes $NUM_EPISODES) ==="
 echo "Checkpoint: $CKPT_DIR"
 echo "Tasks: $TASKS"
 
@@ -70,7 +72,7 @@ for i in $(seq 1 120); do
     sleep 1
 done
 
-# Run eval on 3 tasks
+# Run eval on 4 tasks
 echo "Running eval on: $TASKS"
 micromamba run -n robomme python examples/robomme/eval.py \
   --args.model_seed=42 \
@@ -78,6 +80,7 @@ micromamba run -n robomme python examples/robomme/eval.py \
   --args.policy_name=fast-${VARIANT} \
   --args.model_ckpt_id=$CKPT_STEP \
   --args.only-tasks="$TASKS" \
+  --args.num-episodes=$NUM_EPISODES \
   --args.save-dir=runs/evaluation \
   2>&1 | tee $LOGDIR/eval_fast_${VARIANT}.log
 

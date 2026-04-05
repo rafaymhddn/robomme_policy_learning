@@ -76,7 +76,7 @@ def init_wandb(
         raise FileNotFoundError(f"Checkpoint directory {ckpt_dir} does not exist.")
     if resuming:
         run_id = (ckpt_dir / "wandb_id.txt").read_text().strip()
-        wandb.init(id=run_id, resume="must", project=config.project_name)
+        wandb.init(id=run_id, resume="allow", project=config.project_name)
     else:
         wandb.init(
             name=config.exp_name,
@@ -186,9 +186,16 @@ def init_train_state(
     state_sharding = sharding.fsdp_sharding(train_state_shape, mesh, log=True)
 
     if resume:
-        # replace pi05_base with the checkpoint id
-        ckpt_epath = config.checkpoint_dir / str(config.resum_ckpt_id) / "params"
-        weight_loader = _weight_loaders.CheckpointWeightLoader(str(ckpt_epath))
+        # Auto-detect latest checkpoint step (handles max_to_keep=1 cleanup)
+        import glob as _glob
+        ckpt_dirs = sorted(_glob.glob(str(config.checkpoint_dir / "[0-9]*")), key=lambda x: int(x.rsplit("/", 1)[-1]))
+        if ckpt_dirs:
+            latest_ckpt = ckpt_dirs[-1] + "/params"
+            logging.info(f"Auto-detected latest checkpoint: {latest_ckpt}")
+        else:
+            # Fallback to configured ckpt id
+            latest_ckpt = str(config.checkpoint_dir / str(config.resum_ckpt_id) / "params")
+        weight_loader = _weight_loaders.CheckpointWeightLoader(latest_ckpt)
         partial_params = _load_weights_and_validate(weight_loader, train_state_shape.params.to_pure_dict())
     else:
         partial_params = _load_weights_and_validate(
