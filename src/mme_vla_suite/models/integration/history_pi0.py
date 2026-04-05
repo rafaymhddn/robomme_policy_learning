@@ -66,7 +66,6 @@ def make_attn_mask(input_mask, mask_ar, mask_na=None):
                 jnp.cumsum(mask_na, axis=1) <= 0, "b k -> b s k", s=mask_na.shape[1]
             ),
         )
-        # print(mask_not_attend)
         return jnp.where(mask_not_attend, False, jnp.logical_and(attn_mask, valid_mask))
     else:
         return jnp.logical_and(attn_mask, valid_mask)
@@ -97,9 +96,9 @@ class HistoryPi0Config(Pi0Config):
                 else:
                     raise ValueError(f"Not supported symbolic memory type: {loaded_config.symbolic_memory.type}")
                 config_with_loaded_history = dataclasses.replace(config_with_loaded_history, max_token_len=max_token_len) 
-                print("symbolic_memory_type: ", loaded_config.symbolic_memory.type)
-                   
-            print("max_token_len: ", config_with_loaded_history.max_token_len)
+                logger.info("symbolic_memory_type: %s", loaded_config.symbolic_memory.type)
+
+            logger.info("max_token_len: %d", config_with_loaded_history.max_token_len)
 
             return HistoryPi0(config_with_loaded_history, rngs=nnx.Rngs(rng))
         else:
@@ -280,15 +279,11 @@ class HistoryPi0(BaseModel):
                     f"Not supported representation type: {self.representation_type}"
                 )
                 
-            print(
-                f"====== Using History, Representation Type: {self.representation_type} , Integration Type: {self.integration_type} ======"
-            )
+            logger.info("Using History — Representation: %s, Integration: %s", self.representation_type, self.integration_type)
             if self.representation_type == "perceptual":
-                print(f"Perceptual Memory using {self.history_config.perceptual_memory.type} type\n")
+                logger.info("Perceptual Memory type: %s", self.history_config.perceptual_memory.type)
             elif self.representation_type == "recurrent":
-                print(f"Recurrent Memory using {self.history_config.recurrent_memory.type} type\n")
-            else:
-                print("\n")
+                logger.info("Recurrent Memory type: %s", self.history_config.recurrent_memory.type)
 
             if self.integration_type == "expert":
                 memory_expert_config = _gemma.get_config(config.memory_expert_variant)
@@ -633,8 +628,6 @@ class HistoryPi0(BaseModel):
 
         v_t = self.action_out_proj(suffix_out[:, -self.action_horizon :])
         
-        # import pdb; pdb.set_trace()
-
         return jnp.mean(jnp.square(v_t - u_t), axis=-1), stats
 
     @override

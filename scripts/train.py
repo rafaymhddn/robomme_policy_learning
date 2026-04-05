@@ -513,7 +513,7 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
             log_batch_images(batch, step=step, num_samples=4)
 
         if tentative_run and step > tentative_run_step:
-            print("\n\n\n==========Tentative run completed==========\n\n\n")
+            logging.info("Tentative run completed")
             break
 
         if (
