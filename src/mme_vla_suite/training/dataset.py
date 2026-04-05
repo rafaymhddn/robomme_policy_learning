@@ -88,11 +88,14 @@ class RoboMMEDataset(Dataset):
             logger.info("=== Do not use history ===")
         
         self.compute_norm_stats = compute_norm_stats
-        
+
         if not compute_norm_stats:
             self.state_norm_stats = data_config.norm_stats['state']
             self.use_quantiles = data_config.use_quantile_norm
-        
+
+        # Shared thread pool for history feature loading (avoid per-sample overhead)
+        self._feat_executor = ThreadPoolExecutor(max_workers=min(16, os.cpu_count() or 4))
+
     def _gather_history_feat(self, indices_to_load: list[int], epis_idx: int):
         history_feats = {}
         history_paths = []
@@ -102,22 +105,13 @@ class RoboMMEDataset(Dataset):
                 os.path.join(self.feature_dir, f"episode_{epis_idx}", f"token_emb_{idx}.npy")
             )
         
-        if self.history_config.representation_type == "recurrent":
-            # load_vector_fn = load_vector_file_lru4096 if self.use_lru else load_vector_file
-            load_vector_fn = load_vector_file
-            max_workers = min(48, max(4, len(history_paths)))
-        else:
-            # load_vector_fn = load_vector_file_lru1024 if self.use_lru else load_vector_file
-            load_vector_fn = load_vector_file
-            max_workers = min(36, max(4, len(history_paths)))
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            future_to_path = {
-                executor.submit(load_vector_fn, path, idx): path
-                for path, idx in zip(history_paths, indices_to_load)
-            }
-            for future in as_completed(future_to_path):
-                np_dict, idx = future.result()
-                history_feats[idx] = np_dict
+        futures = {
+            self._feat_executor.submit(load_vector_file, path, idx): path
+            for path, idx in zip(history_paths, indices_to_load)
+        }
+        for future in as_completed(futures):
+            np_dict, idx = future.result()
+            history_feats[idx] = np_dict
         return history_feats
     
     
