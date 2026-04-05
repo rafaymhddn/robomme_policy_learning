@@ -1,21 +1,27 @@
 import dataclasses
 import functools
 import logging
+import os
 import platform
-import jax
-import jax.numpy as jnp
-import numpy as np
-import optax
-import wandb
 import time
-
 from typing import Any
-import tqdm_loggable.auto as tqdm
+
 import etils.epath as epath
 import flax.nnx as nnx
 from flax.training import common_utils
 import flax.traverse_util as traverse_util
+import jax
+import jax.numpy as jnp
+import numpy as np
+import optax
+import tqdm_loggable.auto as tqdm
+import wandb
 
+from mme_vla_suite.models.config.utils import get_history_config
+from mme_vla_suite.models.integration.history_observation import HistAugObservation
+import mme_vla_suite.models.integration.history_pi0 as _model
+import mme_vla_suite.training.config as _config
+import mme_vla_suite.training.dataloader as _data_loader
 import openpi.shared.array_typing as at
 import openpi.shared.nnx_utils as nnx_utils
 import openpi.training.checkpoints as _checkpoints
@@ -23,16 +29,6 @@ import openpi.training.optimizer as _optimizer
 import openpi.training.sharding as sharding
 import openpi.training.utils as training_utils
 import openpi.training.weight_loaders as _weight_loaders
-from openpi.training.optimizer import CosineDecaySchedule
-
-
-import mme_vla_suite.models.integration.history_pi0 as _model
-from mme_vla_suite.models.integration.history_observation import (
-    HistAugObservation,
-)
-import mme_vla_suite.training.config as _config
-import mme_vla_suite.training.dataloader as _data_loader
-from mme_vla_suite.models.config.utils import get_history_config
 
 
 def init_logging():
@@ -78,11 +74,19 @@ def init_wandb(
         run_id = (ckpt_dir / "wandb_id.txt").read_text().strip()
         wandb.init(id=run_id, resume="allow", project=config.project_name)
     else:
+        entity = os.environ.get("WANDB_ENTITY", "rafaymhddn-unibonn")
+        tags = []
+        if config.model.use_history and config.model.history_config:
+            tags = config.model.history_config.replace(".yaml", "").split("-")
+        else:
+            tags = ["baseline"]
         wandb.init(
             name=config.exp_name,
             config=dataclasses.asdict(config),
             project=config.project_name,
-            entity="rafaymhddn-unibonn",
+            entity=entity,
+            tags=tags,
+            group=config.exp_name.rsplit("_", 1)[0] if "_" in config.exp_name else config.exp_name,
         )
         (ckpt_dir / "wandb_id.txt").write_text(wandb.run.id)
 
@@ -201,7 +205,7 @@ def init_train_state(
         partial_params = _load_weights_and_validate(
             config.weight_loader, train_state_shape.params.to_pure_dict()
         )
-        
+
     replicated_sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
 
     # Initialize the train state and mix in the partial params.
@@ -288,6 +292,12 @@ def train_step(
     }
     if config.model.use_history and hasattr(grads, "mem_encoder"):
         info["mem_enc_norm"] = optax.global_norm(grads.mem_encoder)
+        if hasattr(grads.mem_encoder, "feature_encoder"):
+            info["feat_enc_grad_norm"] = optax.global_norm(grads.mem_encoder.feature_encoder)
+        if hasattr(grads.mem_encoder, "recur_layer"):
+            info["recur_layer_grad_norm"] = optax.global_norm(grads.mem_encoder.recur_layer)
+        if hasattr(grads.mem_encoder, "proj"):
+            info["mem_proj_grad_norm"] = optax.global_norm(grads.mem_encoder.proj)
 
     return new_state, info, stats
 
@@ -386,8 +396,15 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
     )
     init_wandb(config, resuming=resuming, enabled=config.wandb_enabled)
     init_history_config(config)
+    # Save config for reproducibility
+    import json as _json
+    config_save_path = config.checkpoint_dir / "train_config.json"
+    if not config_save_path.exists():
+        with open(config_save_path, "w") as f:
+            _json.dump(dataclasses.asdict(config), f, indent=2, default=str)
+        logging.info(f"Saved training config to {config_save_path}")
     history_config = get_history_config(config.model.history_config)
-    
+
     if history_config:
         if history_config.streaming_obs_horizon == 16:
             assert config.model.action_horizon == 20, "action_horizon must be 20 when streaming_obs_horizon is 16"
@@ -436,13 +453,13 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
     )
 
     start_step = int(train_state.step)
-    tentative_run_step = 10 # on our cluster, we need to run the tentative run for a few steps to warm up the A40 machine. 
+    tentative_run_step = 10 # on our cluster, we need to run the tentative run for a few steps to warm up the A40 machine.
     # Otherwise it would be very slow. I guess it is because of JAX compilation cache.
-    
+
     if config.resum_ckpt_id is not None:
         start_step += config.resum_ckpt_id
         tentative_run_step += config.resum_ckpt_id
-    
+
     pbar = tqdm.tqdm(
         range(start_step, config.num_train_steps),
         initial=start_step,
@@ -476,6 +493,9 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
             }
             if "mem_enc_norm" in reduced_info:
                 wandb_log["memory/mem_enc_norm"] = reduced_info["mem_enc_norm"]
+            for extra_key in ["feat_enc_grad_norm", "recur_layer_grad_norm", "mem_proj_grad_norm"]:
+                if extra_key in reduced_info:
+                    wandb_log[f"memory/{extra_key}"] = reduced_info[extra_key]
 
             # Recurrent memory stats
             has_memory_stats = (
@@ -495,10 +515,7 @@ def main(config: _config.TrainConfig, tentative_run: bool = False):
                         wandb_log[f"memory/{k}_mean"] = float(stats_dict[k].mean())
                     # Log per-history-position table every save_interval
                     if step % config.save_interval == 0:
-                        columns = ["history_pos"] + stat_keys
-                        rows = [[t] + [float(stats_dict[k][t]) for k in stat_keys]
-                                for t in range(len(stats_dict[stat_keys[0]]))]
-                        wandb_log["memory/stats_per_position"] = wandb.Table(columns=columns, data=rows)
+                        log_memory_stats(stats_dict, step)
 
             wandb.log(wandb_log, step=step)
             infos = []
