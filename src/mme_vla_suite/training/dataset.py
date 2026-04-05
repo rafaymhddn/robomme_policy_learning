@@ -26,7 +26,8 @@ def load_vector_file(vector_path: str, step_idx: int) -> tuple[dict, int]:
 class SampleDataset(Dataset):
     def __init__(self, dataset_path: str):
         self.dataset_path = dataset_path
-        self.stats = json.load(open(os.path.join(self.dataset_path, "meta", "stats.json")))
+        with open(os.path.join(self.dataset_path, "meta", "stats.json")) as f:
+            self.stats = json.load(f)
     
     def __len__(self):
         if "execution_samples" in self.stats:
@@ -122,7 +123,8 @@ class RoboMMEDataset(Dataset):
     
     def prepare_token_drop(self, epis_idx, step_idx):
         token_budget = self.history_config.budget
-        kept_indices = json.load(open(os.path.join(self.feature_dir, f"episode_{epis_idx}", "kept_indices.json")))
+        with open(os.path.join(self.feature_dir, f"episode_{epis_idx}", "kept_indices.json")) as f:
+            kept_indices = json.load(f)
         
         return self.mem_buffer.prepare_token_dropping(
             step_idx, token_budget, self._gather_history_feat, 

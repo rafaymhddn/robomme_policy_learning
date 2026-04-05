@@ -80,7 +80,7 @@ def apply_layer_norm(x: jnp.ndarray, scale_and_shift: jnp.ndarray) -> jnp.ndarra
     dtype = x.dtype
     var = jnp.mean(jnp.square(x.astype(jnp.float32)), axis=-1, keepdims=True)
     x_normed = (
-        x * jax.lax.rsqrt(var + 1e-8) * (1 + scale_and_shift[0]) + scale_and_shift[1]
+        x * jax.lax.rsqrt(var + 1e-6) * (1 + scale_and_shift[0]) + scale_and_shift[1]
     )
     return x_normed.astype(dtype)
 
