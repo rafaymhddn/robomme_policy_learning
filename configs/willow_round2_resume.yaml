@@ -1,0 +1,34 @@
+# Round 2: Resume from 2000-step checkpoints → 7000 steps total
+# Resume training: loads weights from fast-<variant>/1999, continues training
+#
+# LR Schedule (optax warmup_cosine_decay):
+#   warmup_steps=10000, peak_lr=5e-5, decay_steps=100000, decay_lr=5e-6
+#   At step 2000: LR=1.0e-5  (still in warmup)
+#   At step 7000: LR=3.5e-5  (approaching peak)
+#   Peak at step 10000: LR=5e-5
+#
+# Note: Optimizer state (Adam momentum) is re-initialized on resume.
+#       Only model weights are carried over from step 1999.
+#       This is by design in the codebase's resume mechanism.
+#
+# Date: 2026-04-03
+
+round: 2
+resume_from_step: 1999
+additional_steps: 5000
+total_steps: 7000
+
+training:
+  num_train_steps: 7000
+  log_interval: 50
+  save_interval: 1000
+
+lr_schedule:
+  warmup_steps: 10000
+  peak_lr: 5.0e-5
+  decay_steps: 100000
+  decay_lr: 5.0e-6
+
+batch_sizes:
+  default: 16
+  expert_variants: 8

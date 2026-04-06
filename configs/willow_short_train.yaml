@@ -1,0 +1,28 @@
+# Willow 2000-step Short Training Config
+# 
+# Fix: Original config has decay_lr=5e-5 (same as peak_lr=5e-5)
+#      This means LR never actually decays during cosine phase.
+#      Changed decay_lr to 5e-6 (10x lower) for proper cosine decay.
+#
+# For 2000-step runs: entire training is in warmup phase (warmup_steps=10K)
+#   so this fix mainly affects 80K full training on lmgpu.
+#   But for correctness, decay should always be lower than peak.
+#
+# Applied via CLI: --lr-schedule.decay-lr 5e-6
+#
+# Date: 2026-04-02
+
+training:
+  num_train_steps: 2000
+  log_interval: 50
+  save_interval: 500
+
+lr_schedule:
+  warmup_steps: 10000
+  peak_lr: 5.0e-5
+  decay_steps: 100000
+  decay_lr: 5.0e-6    # FIX: was 5e-5 (no decay), now 5e-6 (10x reduction)
+
+batch_sizes:
+  default: 16
+  expert_variants: 8  # OOM with batch=16 due to 3-way attention
