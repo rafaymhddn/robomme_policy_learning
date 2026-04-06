@@ -57,7 +57,8 @@ Enter the docker
 export PORT=8001
 docker run --rm -it --gpus all \
   -e NVIDIA_DRIVER_CAPABILITIES=compute,graphics,utility,video \
-  -v "$PWD/runs:/app/runs" -v "$PWD/data:/app/data" \
+  -v "$PWD/runs:/app/runs" \
+  -v "/home/data/robomme_policy_learning_data/robomme_preprocessed_data:/app/data/robomme_preprocessed_data:ro" \
   -p $PORT:$PORT \
   mme_vla:cuda12.8
 ```
