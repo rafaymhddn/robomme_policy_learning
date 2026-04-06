@@ -77,14 +77,20 @@ for variant in "${VARIANTS[@]}"; do
     CMD="$CMD --model.use_history"
     CMD="$CMD --model.history_config=${variant}.yaml"
     CMD="$CMD --lr-schedule.decay-lr 1e-6"
+    CMD="$CMD --lr-schedule.decay-steps 10000"
     CMD="$CMD --project-name=robomme"
     CMD="$CMD --resume"
 
-    # MemER (symbolic-grounded-subgoal) was fresh-trained in round 2 with custom LR schedule
+    # Override warmup_steps so LR is past warmup and decaying during 7K→10K.
+    # Default config has warmup_steps=10000 which means LR is still rising at step 7K.
     if [ "$variant" = "symbolic-grounded-subgoal" ]; then
+        # MemER was fresh-trained in round 2 with warmup=700
         CMD="$CMD --lr-schedule.warmup-steps 700"
-        CMD="$CMD --lr-schedule.decay-steps 10000"
-        echo "  MemER LR override: warmup=700, decay_steps=10000"
+        echo "  MemER LR: warmup=700, decay_steps=10000, decay_lr=1e-6"
+    else
+        # All other variants: set warmup=1000 so LR peaks early and decays through 7K→10K
+        CMD="$CMD --lr-schedule.warmup-steps 1000"
+        echo "  LR: warmup=1000, decay_steps=10000, decay_lr=1e-6"
     fi
 
     echo "  Command: $CMD"

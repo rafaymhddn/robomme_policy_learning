@@ -17,6 +17,7 @@ IMAGE_NAME="mme_vla:cuda12.8"
 WORKDIR="/app"
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 DATA_HOST_PATH="/home/data/robomme_policy_learning_data/robomme_preprocessed_data"
+RUNS_HOST_PATH="/home/data/robomme_policy_learning_data/runs"
 ENV_FILE="$HOME/.env"
 
 STARSHIP_BIN="/usr/local/bin/starship"
@@ -34,6 +35,7 @@ if [ "$1" = "--start" ]; then
     -v "${ENV_FILE}:/root/.env" \
     -v "${REPO_DIR}:/app" \
     -v "${DATA_HOST_PATH}:/app/data/robomme_preprocessed_data:ro" \
+    -v "${RUNS_HOST_PATH}:/app/runs" \
     -p "${PORT:-8002}:${PORT:-8002}" \
     "${IMAGE_NAME}" sleep infinity; then
     echo "Container started. Run ./docker_entrypoint_new.sh to enter."
