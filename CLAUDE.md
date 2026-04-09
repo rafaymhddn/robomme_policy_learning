@@ -210,7 +210,7 @@ All training and evaluation runs inside a Docker container managed by `docker-ru
 # First-time: start the container (host-mounts repo into /app)
 ./docker-run.sh --start
 
-# Enter an interactive shell (auto-activates .venv, sources ~/.env)
+# Enter an interactive shell (auto-activates /opt/venv, sources ~/.env)
 ./docker-run.sh
 
 # Run a single command
@@ -229,7 +229,8 @@ docker build -t robomme:latest .
 - Shared memory: `--shm-size=16g` (required for PyTorch dataloader workers)
 - Credentials: `~/.env` → `/root/.env` (see `.env.example` for required vars)
 - W&B: entity `$WANDB_ENTITY`, project `robomme`
-- Both `.venv` (uv/JAX) and `micromamba robomme` env are available inside the container
+- Python packages installed to `/opt/venv` (survives host-mount of `/app`)
+- Both `/opt/venv` (uv/JAX) and `micromamba robomme` env are available inside the container
 - **Post-start setup**: After recreating the container, run these one-time fixes:
   ```bash
   # Create nvcc stub for deepspeed compatibility

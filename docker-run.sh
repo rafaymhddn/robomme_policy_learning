@@ -69,7 +69,7 @@ fi
 # Shell init
 docker exec "${CONTAINER_NAME}" bash -c 'cat > /root/.bashrc_docker << "RCFILE"
 [ -f /root/.env ] && source /root/.env
-[ -d /app/.venv ] && source /app/.venv/bin/activate
+[ -d /opt/venv ] && source /opt/venv/bin/activate
 command -v starship &>/dev/null && eval "$(starship init bash)"
 RCFILE
 ' 2>/dev/null

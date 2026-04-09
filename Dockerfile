@@ -25,25 +25,31 @@ WORKDIR /app
 ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=automatic \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTHONPATH=/app/src \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH" \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,graphics,utility,video \
     SAPIEN_RENDER_DEVICE=cuda \
     XDG_RUNTIME_DIR=/tmp/runtime-root
 
-RUN mkdir -p "${XDG_RUNTIME_DIR}" /runs
+RUN mkdir -p "${XDG_RUNTIME_DIR}" /app/runs /app/data /app/logs
 
-# Copy project metadata and code.
+# Copy project metadata and lockfile first for layer caching.
 COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY packages ./packages
+COPY third_party ./third_party
+
+# Install dependencies into /opt/venv (survives host-mount of /app).
+# Note: --no-dev excluded, pytest is imported at module level by upstream code.
+RUN uv sync --frozen --no-install-project --python 3.11
+
+# Copy remaining source code (changes more often, after dep install layer).
 COPY src ./src
 COPY docs ./docs
 COPY scripts ./scripts
-COPY packages ./packages
-COPY third_party ./third_party
 COPY examples ./examples
-
-# Install the project (includes workspace deps like openpi-client) from the lockfile.
-RUN uv sync --frozen --no-dev --no-install-project --python 3.11
 
 # Install micromamba and set up a dedicated robomme env for evaluation.
 # This is only for evaluation, not for training.
@@ -55,6 +61,5 @@ RUN curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bi
     && micromamba run -n robomme pip install -e third_party/robomme_benchmark \
     && micromamba run -n robomme pip install -e packages/openpi-client
 
-# Default to a shell inside the robomme environment.
-CMD ["micromamba", "run", "-n", "robomme", "bash"]
+CMD ["sleep", "infinity"]
 
