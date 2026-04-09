@@ -51,8 +51,12 @@
 - [x] WebSocket server listening on port 8099
 - [x] History config: perceptual, frame_sampling, modulation
 
-### 4c: Eval Test
-- Skipped (requires tmux + two processes; infrastructure confirmed working)
+### 4c: Eval Test (1 episode, CPU rendering)
+- [x] Task: MoveCube, 1 episode, max_steps=50
+- [x] CPU rendering: `SAPIEN_RENDER_DEVICE=cpu`, `MUJOCO_GL=osmesa`
+- [x] `progress.json` and `log.json` written correctly
+- [x] Video recorded (`MoveCube_ep0_timeout_*.mp4`)
+- [x] Episode completed (timeout — expected with 50-step limit)
 
 ### 4d: Training Smoke Test (5 steps)
 - [x] Config: `mme_vla_suite`, variant `perceptual-framesamp-modul`
@@ -78,9 +82,10 @@
 
 ## Phase 6: Publish
 
-- [ ] Code pushed to GitHub (`myfork` remote)
-- [ ] Docker image pushed to Docker Hub (`rafaymhddn/robomme:latest`)
-- [ ] W&B verified (entity from `$WANDB_ENTITY`)
+- [x] Code pushed to GitHub (`myfork` remote: `rafaymhddn/robomme_policy_learning`)
+- [x] Code pushed to GitHub (`lmgpu` remote: `rafaymhddn/robomme-lmgpu`)
+- [x] Docker image pushed to Docker Hub (`rafaymhddn/robomme:latest`)
+- [x] W&B configured (entity from `$WANDB_ENTITY` in `~/.env`)
 
 ## Decisions & Gotchas
 
