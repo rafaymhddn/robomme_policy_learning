@@ -25,7 +25,7 @@ export OPENPI_DATA_HOME=/app
 export PYTHONPATH=/app/src
 export XLA_PYTHON_CLIENT_MEM_FRACTION=0.95
 export WANDB_PROJECT=robomme
-export WANDB_ENTITY=rafaymhddn-unibonn
+export WANDB_ENTITY="${WANDB_ENTITY:?Set WANDB_ENTITY in ~/.env}"
 
 LOGDIR=logs
 mkdir -p $LOGDIR
@@ -96,4 +96,4 @@ echo ""
 echo "=== Experiment Complete: $VARIANT ==="
 echo "Logs: $LOGDIR/overfit_${VARIANT}.log, $LOGDIR/fast_train_${VARIANT}.log, $LOGDIR/fast_eval_${VARIANT}.log"
 echo "Checkpoints: runs/ckpts/mme_vla_suite/fast-${VARIANT}/"
-echo "W&B: https://wandb.ai/rafaymhddn-unibonn/robomme"
+echo "W&B: https://wandb.ai/${WANDB_ENTITY}/robomme"

@@ -24,7 +24,7 @@ export OPENPI_DATA_HOME=/app
 export PYTHONPATH=/app/src
 export XLA_PYTHON_CLIENT_MEM_FRACTION=0.95
 export WANDB_PROJECT=robomme
-export WANDB_ENTITY=rafaymhddn-unibonn
+export WANDB_ENTITY="${WANDB_ENTITY:?Set WANDB_ENTITY in ~/.env}"
 
 VARIANTS=(
     symbolic-simple-subgoal
@@ -72,10 +72,12 @@ for variant in "${VARIANTS[@]}"; do
     CMD="$CMD --log-interval=50"
     CMD="$CMD --save-interval=1000"
     CMD="$CMD --fsdp-devices=1"
-    CMD="$CMD --num-workers=2"
+    CMD="$CMD --num-workers=0"
     CMD="$CMD --dataset-path=/app/data/robomme_preprocessed_data"
     CMD="$CMD --model.use_history"
     CMD="$CMD --model.history_config=${variant}.yaml"
+    CMD="$CMD --lr-schedule.warmup-steps 1000"
+    CMD="$CMD --lr-schedule.decay-steps 10000"
     CMD="$CMD --lr-schedule.decay-lr 5e-6"
     CMD="$CMD --project-name=robomme"
 

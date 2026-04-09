@@ -6,7 +6,7 @@ export OPENPI_DATA_HOME=/app
 export PYTHONPATH=/app/src
 export XLA_PYTHON_CLIENT_MEM_FRACTION=0.95
 export WANDB_PROJECT=robomme
-export WANDB_ENTITY=rafaymhddn-unibonn
+export WANDB_ENTITY="${WANDB_ENTITY:?Set WANDB_ENTITY in ~/.env}"
 export WANDB_DIR=/app/logs/train_campaign
 mkdir -p /app/logs/train_campaign
 LOGDIR=/app/logs/train_campaign

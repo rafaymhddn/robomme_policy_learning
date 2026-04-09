@@ -74,7 +74,7 @@ def init_wandb(
         run_id = (ckpt_dir / "wandb_id.txt").read_text().strip()
         wandb.init(id=run_id, resume="allow", project=config.project_name)
     else:
-        entity = os.environ.get("WANDB_ENTITY", "rafaymhddn-unibonn")
+        entity = os.environ.get("WANDB_ENTITY")
         tags = []
         if config.model.use_history and config.model.history_config:
             tags = config.model.history_config.replace(".yaml", "").split("-")
