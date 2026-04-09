@@ -62,6 +62,15 @@ Key training CLI args (full list via `uv run scripts/train.py --help`):
 
 Shell script wrappers are also available: `scripts/finetune_pi05_baseline.sh`, `scripts/finetune_mme_vla_suite.sh`.
 
+For multi-GPU training with correct memory settings:
+```bash
+CUDA_VISIBLE_DEVICES=0,1,2,3 XLA_PYTHON_CLIENT_MEM_FRACTION=0.95 \
+  uv run scripts/train.py mme_vla_suite \
+  --exp-name=<name> --batch-size=64 --num-workers=4 --fsdp-devices=4 \
+  --dataset-path=data/robomme_preprocessed_data \
+  --model.use_history --model.history_config="<variant>.yaml"
+```
+
 ### Evaluation
 
 Evaluation uses a WebSocket-based client-server split across two processes (typically on separate GPUs):
@@ -172,15 +181,17 @@ Training configs use a weight loader chain (see `src/openpi/training/weight_load
   - `models/representation/`: Memory mechanism implementations (TTT, RMT)
   - `policies/`: Policy wrappers with memory handling
   - `training/`: Training loop, dataloader, config (`config.py` has all predefined configs)
-- `src/openpi/`: Original OpenPi code (minimal modifications)
+  - `shared/`: Shared utilities — `mem_buffer.py` (MemoryBuffer/MemoryBufferRecurrent), `posemb_3d.py` (3D sinusoidal positional embeddings), `data_utils.py` (token pooling), `siglip_tokenizer.py`
+- `src/openpi/`: Upstream OpenPi code — minimize modifications here; treat changes as patches to upstream
 - `examples/robomme/`: RoboMME simulator evaluation scripts
 - `packages/openpi-client/`: WebSocket client for policy inference
 - `scripts/`: Training, evaluation, data processing scripts
 
 ## Important Conventions
 
-- **Environment Variables**:
-  - `OPENPI_DATA_HOME`: Set in `~/.bashrc`, points to data directory
+- **Environment Variables** (see `.env.example`):
+  - `WANDB_API_KEY`, `WANDB_ENTITY`: Required for W&B logging (set in `~/.env`)
+  - `OPENPI_DATA_HOME`: Points to data directory (set automatically by `docker-run.sh`)
   - `XLA_PYTHON_CLIENT_MEM_FRACTION=0.95`: Allows JAX to use more GPU memory (fixes OOM)
   - `CUDA_VISIBLE_DEVICES`: Required for multi-GPU separation between server/client
   - `GOOGLE_API_KEY`: Required when using Gemini for subgoal prediction
@@ -191,11 +202,79 @@ Training configs use a weight loader chain (see `src/openpi/training/weight_load
 
 - **Evaluation Results**: Saved to `runs/evaluation/<model_type>/ckpt<id>/seed<seed>/`. Aggregate with: `uv run scripts/compute_results.py`
 
+## Docker Environment
+
+All training and evaluation runs inside a Docker container managed by `docker-run.sh`.
+
+```bash
+# First-time: start the container (host-mounts repo into /app)
+./docker-run.sh --start
+
+# Enter an interactive shell (auto-activates .venv, sources ~/.env)
+./docker-run.sh
+
+# Run a single command
+./docker-run.sh scripts/batch_eval.sh --mode=quick --dry-run
+
+# After Dockerfile changes: rebuild image
+docker build -t robomme:latest .
+```
+
+**Container details**:
+- Name: `robomme-dev`, Image: `robomme:latest`
+- Code path: `/app` (host-mounted from repo directory)
+- Data: `$DATA_HOST_PATH` → `/app/data/robomme_preprocessed_data`
+- H5 raw data (read-only): `$H5_HOST_PATH` → `/app/data/robomme_data_h5`
+- Runs: `$RUNS_HOST_PATH` → `/app/runs`
+- Shared memory: `--shm-size=16g` (required for PyTorch dataloader workers)
+- Credentials: `~/.env` → `/root/.env` (see `.env.example` for required vars)
+- W&B: entity `$WANDB_ENTITY`, project `robomme`
+- Both `.venv` (uv/JAX) and `micromamba robomme` env are available inside the container
+- **Post-start setup**: After recreating the container, run these one-time fixes:
+  ```bash
+  # Create nvcc stub for deepspeed compatibility
+  docker exec robomme-dev bash -c 'mkdir -p /usr/local/cuda/bin && cat > /usr/local/cuda/bin/nvcc << "EOF"
+  #!/bin/bash
+  echo "nvcc: NVIDIA (R) Cuda compiler driver"
+  echo "Cuda compilation tools, release 12.8, V12.8.61"
+  EOF
+  chmod +x /usr/local/cuda/bin/nvcc'
+  # Install wandb in robomme env (not in base image)
+  docker exec robomme-dev micromamba run -n robomme pip install wandb -q
+  ```
+
+---
+
 ## Troubleshooting
 
 - **Vulkan fails**: See ManiSkill [docs](https://maniskill.readthedocs.io/en/latest/user_guide/getting_started/installation.html#vulkan). Fallback to CPU rendering: `os.environ['SAPIEN_RENDER_DEVICE'] = 'cpu'` and `os.environ['MUJOCO_GL'] = 'osmesa'`
 - **Eval stops mid-run**: WebSocket can break on long-horizon tasks (e.g., VideoPlaceButton). Rerun `scripts/eval.sh` to auto-resume from `progress.json`
+- **Re-evaluating with more episodes**: `eval.py` exits immediately if `log.json` exists in the save dir (the `while not os.path.exists(log.json)` guard). To run more episodes on a previously-completed checkpoint, use a different `--args.save-dir` (e.g., `runs/evaluation_quick`). Do NOT reuse the same dir — it will silently no-op.
 - **CUDA OOM during training**: Set `XLA_PYTHON_CLIENT_MEM_FRACTION=0.95`
+- **Norm stats are a prerequisite**: `compute_norm_stats.py` must run once per config before first training. Training fails without them.
+- **Eval uses tmux**: `scripts/eval.sh` auto-creates tmux sessions. Check for existing sessions before re-running to avoid conflicts.
+- **Symbolic memory evaluation**: Requires extra eval args specifying the subgoal source. See the mapping table in `scripts/eval.sh` for the correct combination of `--args.use-oracle/qwenvl/gemini/memer` and `--args.subgoal-type`.
+- **`pi05_baseline` config name**: This config name is distinct from `mme_vla_suite` and must match in `compute_norm_stats.py`, `serve_policy.py --policy.config`, and checkpoint paths.
+- **Ruff import style**: `force-single-line = true` — every import must be on its own line.
+- **numpy pinned**: `numpy < 2.0` is pinned in `pyproject.toml`; don't upgrade.
+
+## Batch Evaluation
+
+```bash
+# Quick eval (4 tasks, 10 episodes) — all 11 variants
+./docker-run.sh scripts/batch_eval.sh --mode=quick
+
+# Full eval (16 tasks, 5 episodes) with specific seed
+./docker-run.sh scripts/batch_eval.sh --mode=full --seed=42
+
+# QwenVL symbolic variants
+./docker-run.sh scripts/batch_eval_qwenvl.sh --mode=full --seed=42
+
+# Dry run — print commands without executing
+./docker-run.sh scripts/batch_eval.sh --dry-run --mode=full
+```
+
+See `scripts/batch_eval.sh --help` for all flags: `--ckpt-step`, `--variants`, `--start-from`, `--ckpt-prefix`, etc.
 
 ## Downloads
 

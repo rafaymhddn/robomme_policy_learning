@@ -71,8 +71,20 @@ Set variant via `--model.history_config="<variant>.yaml"` in training, or `MODEL
 - **Ruff ignores**: `third_party/`, `docker/`, and `src/openpi/models_pytorch/transformers_replace/`.
 - **Ruff isort**: `force-single-line = true` — every import on its own line.
 - **numpy < 2.0** is pinned in `pyproject.toml`.
-- **`OPENPI_DATA_HOME`** env var must be set (in `~/.bashrc`) for vision encoder and data paths.
+- **`OPENPI_DATA_HOME`** env var must be set (auto-set by `docker-run.sh`).
+- **`WANDB_ENTITY`** must be set in `~/.env` (no hardcoded default). See `.env.example`.
+
+## Docker
+
+- Image: `robomme:latest`, Container: `robomme-dev`
+- Lifecycle: `./docker-run.sh --start` (create), `./docker-run.sh` (shell), `./docker-run.sh <cmd>` (run)
+- All training/eval inside Docker. Credentials bind-mounted from `~/.env`.
+- Host-mount mode by default (code at `/app` from repo dir).
 
 ## Data Flow
 
-Raw h5 → `scripts/build_dataset.py` (2-3h) → pickle + cached SigLIP features → `compute_norm_stats.py` → training → checkpoints in `runs/ckpts/<config>/<variant>/<step>/`
+Raw h5 → `scripts/build_dataset.py` (2-3h) → preprocessed data + cached SigLIP features → `compute_norm_stats.py` → training → checkpoints in `runs/ckpts/<config>/<variant>/<step>/`
+
+## QwenVL Campaign
+
+See `docs/qwenvl_campaign.md` for the QwenVL subgoal predictor training campaign status and instructions.
